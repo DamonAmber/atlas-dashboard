@@ -1029,7 +1029,7 @@
       <section class="share-body">
         <div class="share-meta">
           <div class="share-filename" id="share-filename">—</div>
-          <div class="share-hint">同事在同一网络下用浏览器打开任一链接，或扫码用手机看：</div>
+          <div class="share-hint">分享期间请保持电脑唤醒，并让 Atlas 继续运行。</div>
         </div>
 
         <div class="share-options">
@@ -1055,13 +1055,26 @@
 
         <div class="share-qr-wrap">
           <div id="share-qr" class="share-qr"></div>
-          <div class="share-qr-caption">扫码（手机需在同一 Wi-Fi）</div>
+          <div class="share-qr-caption" aria-live="polite"></div>
         </div>
 
+        <div class="share-network">
+          <label for="share-address">扫码地址</label>
+          <select id="share-address"></select>
+          <button type="button" id="share-refresh">刷新地址</button>
+        </div>
         <div class="share-urls" id="share-urls">
           <!-- URL 行由 JS 渲染 -->
         </div>
 
+        <details class="share-help">
+          <summary>手机打不开？</summary>
+          <ol>
+            <li>点“在浏览器打开”检查当前链接。如果电脑也打不开，请检查文件和分享有效期。</li>
+            <li>电脑能打开时，尝试切换扫码地址。手机访问 <strong id="share-origin"></strong> 如果看到“Atlas Dashboard 仅在本机可用”，说明手机能连到 Atlas，请重新扫码打开完整链接。</li>
+            <li>如果一直超时，请检查电脑防火墙和 VPN。公司或公共 Wi-Fi 可能限制设备互访，可让电脑连接手机热点，点“刷新地址”后重新扫码。</li>
+          </ol>
+        </details>
         <div class="share-actions">
           <button id="share-open-btn" type="button" class="share-btn-secondary">在浏览器打开</button>
           <button id="share-stop-btn" type="button" class="share-btn-danger">停止分享</button>

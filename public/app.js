@@ -9219,7 +9219,7 @@ function renderShareList() {
     const li = document.createElement('li');
     const file = state.files[item.path];
     const display = (file && file.alias) || item.name || item.path;
-    const url = pickPreferredUrl(item.urls);
+    const url = item.urls.lan[0] || '暂无局域网地址';
     li.innerHTML = `
       <span class="share-list-name"></span>
       <span class="share-list-url"></span>
@@ -11043,18 +11043,68 @@ async function refreshSharesState() {
   }
 }
 
-function pickPreferredUrl(urls) {
-  // 优先 LAN URL（同事用），fallback localhost
-  if (urls && urls.lan && urls.lan.length > 0) return urls.lan[0];
-  return urls && urls.localhost;
+const shareAddress = document.getElementById('share-address');
+const shareRefresh = document.getElementById('share-refresh');
+const shareHelp = els.shareModal.querySelector('.share-help');
+
+function renderShareAddresses(urls, previous = '') {
+  shareAddress.replaceChildren();
+  for (const [i, url] of urls.lan.entries()) {
+    const label = urls.labels?.[i] || `局域网 ${i + 1}`;
+    shareAddress.add(new Option(`${label} · ${new URL(url).hostname}`, url));
+  }
+  if (urls.lan.includes(previous)) shareAddress.value = previous;
+  shareAddress.disabled = !urls.lan.length;
+  if (shareAddress.disabled) shareAddress.add(new Option('未检测到局域网地址', ''));
+  renderSelectedAddress();
 }
 
-function renderShareUrls(container, urls) {
+function renderSelectedAddress() {
+  const url = shareAddress.value;
+  const qr = els.shareQr;
+  const caption = els.shareModal.querySelector('.share-qr-caption');
+  qr.replaceChildren();
+  qr.removeAttribute('title');
+  qr.classList.toggle('hidden', !url);
+  shareHelp.classList.toggle('hidden', !url);
+  document.getElementById('share-origin').textContent = url ? new URL(url).origin : '';
+  caption.textContent = url ? '用手机扫码打开文档' : '请连接 Wi-Fi 或有线网络，再点“刷新地址”。本机链接仅供这台电脑使用。';
+  if (url) {
+    try { renderQrCode(qr, url); }
+    catch {
+      qr.classList.add('hidden');
+      caption.textContent = '二维码生成失败，请复制下方局域网链接。';
+    }
+  }
+  renderShareUrls(els.shareUrls, shareCurrent.urls, url);
+}
+
+shareAddress.addEventListener('change', renderSelectedAddress);
+shareRefresh.addEventListener('click', async () => {
+  const current = shareCurrent;
+  if (!current) return;
+  shareRefresh.disabled = true;
+  const data = await refreshSharesState();
+  shareRefresh.disabled = false;
+  if (current !== shareCurrent) return;
+  const entry = data?.shares.find(item => item.token === current.token);
+  if (!entry) {
+    if (data) closeShareModal();
+    showToast({ kind: 'error', text: data ? '分享已失效，请重新分享' : '刷新失败，请检查 Atlas 是否正在运行' });
+    return;
+  }
+  shareCurrent = entry;
+  renderShareAddresses(entry.urls, shareAddress.value);
+  renderShareExpiry();
+  showToast({ kind: 'success', text: '已刷新网络地址' });
+});
+
+function renderShareUrls(container, urls, selected) {
   container.innerHTML = '';
   const rows = [];
-  (urls.lan || []).forEach((u, i) => rows.push({ label: `局域网${urls.lan.length > 1 ? ' ' + (i + 1) : ''}`, url: u, primary: i === 0 }));
-  if (urls.localhost) rows.push({ label: '本机', url: urls.localhost, primary: false });
-  rows.forEach(({ label, url, primary }) => {
+  if (selected) rows.push({ label: '局域网', url: selected });
+  if (urls.localhost) rows.push({ label: '仅本机', url: urls.localhost });
+  rows.forEach(({ label, url }) => {
     const row = document.createElement('div');
     row.className = 'share-url-row';
     row.innerHTML = `
@@ -11167,7 +11217,10 @@ async function reissueShare() {
       }),
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    shareCurrent = await r.json();
+    const updated = await r.json();
+    if (shareCurrent?.path !== updated.path) return;
+    shareCurrent = updated;
+    renderShareAddresses(updated.urls, shareAddress.value);
     state.sharesByPath.set(shareCurrent.path, shareCurrent);
     renderShareExpiry();
     renderShareList();
@@ -11226,8 +11279,8 @@ async function openShareModal(filePath) {
 
   // 填 modal
   els.shareFilename.textContent = file.alias ? `${file.alias}（${file.name}）` : file.name;
-  renderShareUrls(els.shareUrls, entry.urls);
-  renderQrCode(els.shareQr, pickPreferredUrl(entry.urls));
+  shareHelp.open = false;
+  renderShareAddresses(entry.urls);
   renderShareScopeHint();
   renderShareExpiry();
   if (shareExpiryTimer) clearInterval(shareExpiryTimer);
@@ -11258,13 +11311,13 @@ els.shareModal.addEventListener('click', (e) => {
 });
 els.shareOpenBtn.addEventListener('click', () => {
   if (!shareCurrent) return;
-  window.open(pickPreferredUrl(shareCurrent.urls), '_blank');
+  window.open(shareAddress.value || shareCurrent.urls.localhost, '_blank');
 });
 els.shareStopBtn.addEventListener('click', async () => {
   if (!shareCurrent) return;
   const ok = await showConfirm({
     title: `停止分享「${shareCurrent.name}」？`,
-    body: '停止后链接立即失效，已经打开的页面刷新会看到 404。',
+    body: '停止后链接立即失效，已打开的页面刷新后将无法查看。',
     confirmText: '停止分享',
     danger: true,
   });

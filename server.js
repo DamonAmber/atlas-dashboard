@@ -1599,10 +1599,11 @@ app.put('/api/tree', (req, res) => {
 
 function buildShareUrls(token, htmlPath) {
   const fileName = encodeURIComponent(path.basename(htmlPath));
-  const lanIps = share.getLanIPs();
+  const addresses = share.getLanAddresses();
   return {
     localhost: `http://localhost:${PORT}/share/${token}/${fileName}`,
-    lan: lanIps.map(ip => `http://${ip}:${PORT}/share/${token}/${fileName}`),
+    labels: addresses.map(item => item.label),
+    lan: addresses.map(({ address: ip }) => `http://${ip}:${PORT}/share/${token}/${fileName}`),
   };
 }
 
@@ -1775,13 +1776,8 @@ app.get('/share/:token/*', async (req, res) => {
   { const k = cloudKindNow(entry.path); if (k) return sendCloudHtml(res, k, path.basename(entry.path)); }
 
   const baseDir = path.dirname(entry.path);
-  let relPath;
-  try {
-    relPath = decodeURIComponent(req.params[0] || '');
-  } catch {
-    return res.status(400).send('Bad path encoding');
-  }
-
+  // Express 已解码路径参数，再解码会破坏文件名里的 % 和 %20 等字面量。
+  const relPath = req.params[0] || '';
   const resolved = share.resolveSharedPath(baseDir, relPath);
   if (!resolved.ok) {
     return res.status(403).type('html').send('<h1>403 — 路径越界</h1>');
@@ -3815,20 +3811,12 @@ app.get('/api/events', (req, res) => {
 
 // 不指定 host → Node 绑定 :: 双栈（同时接受 IPv6 ::1 与 IPv4 127.0.0.1 及 LAN）。
 // 之前显式传 '0.0.0.0' 只绑 IPv4，导致 localhost 优先解析到 ::1 的机器上打不开。
+share.detectWifiDevice();
 const httpServer = app.listen(PORT, () => {
   console.log(`\n  Atlas dashboard 运行中`);
   console.log(`  → http://localhost:${PORT}`);
   // 列出 LAN IP，方便用户知道分享链接里会用什么地址
-  const lanIps = (() => {
-    const ifs = os.networkInterfaces();
-    const out = [];
-    for (const name of Object.keys(ifs)) {
-      for (const i of ifs[name] || []) {
-        if (i.family === 'IPv4' && !i.internal) out.push(i.address);
-      }
-    }
-    return out;
-  })();
+  const lanIps = share.getLanIPs();
   if (lanIps.length > 0) {
     console.log(`  局域网: ${lanIps.map(ip => `http://${ip}:${PORT}`).join(', ')}`);
   }

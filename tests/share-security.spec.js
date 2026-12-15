@@ -68,6 +68,8 @@ const REPORT_HTML = [
     prefix: 'atlas-sharesec-',
     files: {
       'proj/report.html': REPORT_HTML,
+      'proj/进度100%.html': REPORT_HTML,
+      'proj/字面%20.html': REPORT_HTML,
       'proj/assets/style.css': 'body{background:url("bg.png")}',
       'proj/assets/bg.png': PNG,
       'proj/assets/logo.png': PNG,
@@ -191,6 +193,49 @@ const REPORT_HTML = [
 
   // ---- ⑧ 不存在的 token ----
   check('伪造 token 返回 410', (await fetchShare('/share/deadbeefdeadbeef/report.html')).status, 410);
+
+  for (const name of ['进度100%.html', '字面%20.html']) {
+    const { body } = await startShare('proj/' + name);
+    check(name, (await fetchShare(new URL(body.urls.localhost).pathname)).status, 200);
+  }
+
+  const nic = address => [{ family: 'IPv4', address, internal: false }];
+  const addresses = shareLib.getLanAddresses({
+    utun1: nic('10.251.1.1'), en0: nic('10.1.1.2'), en1: nic('10.122.136.96'),
+  }, 'en1');
+  check('Wi-Fi 优先，保留有线和隧道地址', addresses.map(a => a.label), ['Wi-Fi', 'en0', 'utun1']);
+
+  // 使用模拟网卡数据，避免测试依赖运行机器的网络状态。
+  let hosts = ['10.122.136.96', '10.251.1.1'];
+  await page.route('**/api/share/start', injectAddresses);
+  await page.route('**/api/shares', injectAddresses);
+  async function injectAddresses(route) {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const { urls } of json.shares || [json]) {
+      urls.lan = hosts.map(ip => urls.localhost.replace('localhost', ip));
+      urls.labels = hosts.map((_, i) => '测试 ' + i);
+    }
+    await route.fulfill({ response, json });
+  }
+  await page.evaluate(path => openShareModal(path), atlas.filePath('proj/report.html'));
+  const qr = page.locator('#share-qr');
+  const select = page.locator('#share-address');
+  check('初始二维码', new URL(await qr.getAttribute('title')).hostname, hosts[0]);
+  await select.selectOption({ index: 1 });
+  const second = await qr.getAttribute('title');
+  check('切换扫码地址', new URL(second).hostname, hosts[1]);
+  check('复制行与二维码一致', await page.locator('#share-urls .share-url-text').first().textContent(), second);
+  hosts = [];
+  await page.click('#share-refresh');
+  await page.waitForSelector('#share-address:disabled');
+  check('断网后清空二维码', await qr.locator('canvas, img').count(), 0);
+  check('仅保留本机链接', await page.locator('#share-urls .share-url-label').allTextContents(), ['仅本机']);
+  hosts = ['172.20.10.2'];
+  await page.click('#share-refresh');
+  await page.waitForSelector('#share-address:enabled');
+  const fresh = new URL(await qr.getAttribute('title'));
+  check('换网刷新时保留分享路径', [fresh.hostname, fresh.pathname], [hosts[0], new URL(second).pathname]);
 
   await browser.close();
   await atlas.stop();
