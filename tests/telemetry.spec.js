@@ -150,8 +150,13 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     rejectDeletion = true;
     await page.locator('#telemetry-forget').click(); await page.waitForSelector('.atlas-dialog');
     await page.locator('.atlas-dialog button').filter({ hasText: '停止并删除' }).click();
-    await waitStatus(s => s.deletionPending);
-    await page.evaluate(() => refreshUsageSetting());
+    // 服务端在发送删除请求之前就写入待删除状态。请求期间界面锁定，
+    // 等待重试按钮可用后检查自然刷新结果，避免主动刷新抢在请求完成之前。
+    await waitStatus(s => s.deletionPending && s.enabled === false);
+    await page.waitForFunction(() => {
+      const retry = document.getElementById('telemetry-forget');
+      return !retry.disabled && retry.textContent === '重试删除';
+    }, null, { timeout: 10000 });
     check('离线删除先关闭开关，不假报删除完成', await page.locator('#telemetry-toggle').isChecked(), false);
     check('删除失败有明确等待提示', (await page.locator('#telemetry-status').textContent()).includes('尚未完成'));
     rejectDeletion = false;
